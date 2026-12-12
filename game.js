@@ -1,9 +1,25 @@
 'use strict';
 /* ================== ค่าตั้งเกม ================== */
 const MAX_HP = 100, HAND_MAX = 5, FIELD_MAX = 3, START_HAND = 2;
-const Q_TIME = 30000, SQ_TIME = 30000, ACT_TIME = 20000;   // เวลาตอบ 30 วินาทีทั้งข้อปกติและข้อพิเศษ
+const Q_TIME = 30000, SQ_TIME = 30000, ACT_TIME = 20000;
 const REVEAL_TIME = 4500, FX_TIME = 1800, GRACE = 700;
-const SPECIAL_EVERY = 8;   // ข้อที่ 8, 16, 24 ... เป็นข้อพิเศษ
+const SPECIAL_EVERY = 8;
+
+/* ================== ระบบกระเป๋าเงินและไอเทม (ไม่รีเซ็ต) ================== */
+const Wallet = {
+  get gold() { return parseInt(localStorage.getItem('wb_gold') || '0', 10); },
+  set gold(v) { localStorage.setItem('wb_gold', Math.max(0, v)); updateWalletUI(); },
+  get diam() { return parseInt(localStorage.getItem('wb_diam') || '0', 10); },
+  set diam(v) { localStorage.setItem('wb_diam', Math.max(0, v)); updateWalletUI(); },
+  get inv() { try { return JSON.parse(localStorage.getItem('wb_inv') || '[]'); } catch(e) { return []; } },
+  addInv(id) { const i = this.inv; if (!i.includes(id)) { i.push(id); localStorage.setItem('wb_inv', JSON.stringify(i)); } },
+  has(id) { return this.inv.includes(id); }
+};
+function updateWalletUI() {
+  const g = document.getElementById('goldVal'), d = document.getElementById('diamVal');
+  if (g) g.textContent = Wallet.gold;
+  if (d) d.textContent = Wallet.diam;
+}
 
 /* ================== เครื่องมือช่วย ================== */
 const $ = s => document.querySelector(s);
@@ -40,8 +56,8 @@ const SFX = {
 
 /* ================== เอนจินเกม ================== */
 class Engine {
-  constructor({ mode, p1, p2, now, onChange }) {
-    this.now = now; this.onChange = onChange;
+  constructor({ mode, p1, p2, now, onChange, isBot, botLevel }) {
+    this.now = now; this.onChange = onChange; this.isBot = isBot; this.botLevel = botLevel;
     this.timers = []; this.dead = false; this.graceSet = false;
     this.pool = { normal: [], special: [] };
     this.s = {
@@ -62,7 +78,7 @@ class Engine {
   }
   giveCard(pk, id) {
     const p = this.s.players[pk];
-    if (p.hand.length >= HAND_MAX) { const old = p.hand.shift(); this.log(`🗑️ มือของ ${p.name} เต็ม การ์ด ${CARDS[old].name} ถูกทิ้ง`); }
+    if (p.hand.length >= HAND_MAX) { const old = p.hand.shift(); this.log(`🗑️ มือ ${p.name} เต็ม การ์ด ${CARDS[old].name} ถูกทิ้ง`); }
     p.hand.push(id);
   }
   pickQuestion(special) {
@@ -85,15 +101,14 @@ class Engine {
     const s = this.s;
     for (const k of ['p1', 'p2']) {
       const p = s.players[k];
-      p.dots = p.dots.filter(d => { p.hp = Math.max(0, p.hp - d.dmg); this.log(`🥁 ${p.name} ถูกบีตส์รบกวน เสีย HP ${d.dmg}`); d.turns--; return d.turns > 0; });
+      p.dots = p.dots.filter(d => { p.hp = Math.max(0, p.hp - d.dmg); this.log(`🥁 ${p.name} เสีย HP ${d.dmg}`); d.turns--; return d.turns > 0; });
     }
     if (this.checkOver()) return;
     s.qn++;
     s.q = this.pickQuestion(s.qn % SPECIAL_EVERY === 0);
     s.answers = {}; s.result = null; s.actor = null; s.phase = 'question';
-    const dur = Q_TIME; // ทุกข้อใช้เวลา 30 วินาที
-    s.deadline = this.now() + dur;
-    this.later(() => this.resolve(), dur + 500);
+    s.deadline = this.now() + Q_TIME;
+    this.later(() => this.resolve(), Q_TIME + 500);
     this.emit();
   }
 
@@ -121,8 +136,8 @@ class Engine {
     if (win) {
       drawn = this.randCard(s.q.special);
       this.giveCard(win, drawn);
-      this.log(`🏆 ${s.players[win].name} ตอบถูกเร็วที่สุด ได้รับการ์ด${s.q.special ? 'พิเศษ ⭐' : ''}`);
-    } else this.log('❌ ไม่มีใครตอบถูกในข้อนี้');
+      this.log(`🏆 ${s.players[win].name} ตอบถูกเร็วที่สุด!`);
+    } else this.log('❌ ไม่มีใครตอบถูก');
     s.result = { winner: win, drawn };
     s.phase = 'reveal';
     s.deadline = this.now() + REVEAL_TIME;
@@ -141,7 +156,7 @@ class Engine {
     if (s.phase !== 'action' || s.actor !== pk) return 'ยังไม่ถึงตาของคุณ';
     const me = s.players[pk], id = me.hand[idx];
     if (!id) return 'ไม่พบการ์ด';
-    if (CARDS[id].type === 'unit' && me.field.length >= FIELD_MAX) return 'สนามเต็มแล้ว (สูงสุด 3 ยูนิต)';
+    if (CARDS[id].type === 'unit' && me.field.length >= FIELD_MAX) return 'สนามเต็มแล้ว';
     this.clearTimers();
     me.hand.splice(idx, 1);
     const text = this.applyCard(pk, id);
@@ -155,7 +170,7 @@ class Engine {
   pass(pk, timeout) {
     const s = this.s;
     if (s.phase !== 'action' || s.actor !== pk) return;
-    this.log(timeout ? `⌛ ${s.players[pk].name} หมดเวลาเลือกการ์ด` : `✋ ${s.players[pk].name} เก็บการ์ดไว้ก่อน`);
+    this.log(timeout ? `⌛ ${s.players[pk].name} หมดเวลา` : `✋ ${s.players[pk].name} เก็บการ์ดไว้`);
     this.nextQuestion();
   }
 
@@ -164,16 +179,16 @@ class Engine {
     let msg = `${me.name} ใช้ ${c.icon} ${c.name}`;
     if (c.type === 'unit') {
       me.field.push({ id, def: c.def || 0, block: !!c.block });
-      msg += ' วางยูนิตป้องกันในสนาม';
+      msg += ' วางยูนิตป้องกัน';
     } else if (c.type === 'effect') {
-      if (c.heal) { const h = Math.min(c.heal, MAX_HP - me.hp); me.hp += h; msg += ` ฟื้นฟู HP ${h}`; }
+      if (c.heal) { const h = Math.min(c.heal, MAX_HP - me.hp); me.hp += h; msg += ` ฟื้นฟู ${h} HP`; }
       if (c.buff) { me.buffs[c.buff] = true; msg += ` (${BUFFS[c.buff].label})`; }
     } else {
-      if (c.wipe && op.field.length) { msg += ` ทำลายยูนิตศัตรู ${op.field.length} ตัว`; op.field = []; }
-      if (c.peek) msg += ` | เผยการ์ดในมือ ${op.name}: ${op.hand.map(h => CARDS[h].name).join(', ') || 'ไม่มีการ์ด'}`;
-      if (c.dot) { op.dots.push({ dmg: c.dot.dmg, turns: c.dot.turns }); msg += ` ติดบีตส์ ${c.dot.dmg} × ${c.dot.turns} รอบ`; }
+      if (c.wipe && op.field.length) { msg += ` ทำลายยูนิตศัตรู`; op.field = []; }
+      if (c.peek) msg += ` | ดูมือ ${op.name}: ${op.hand.map(h => CARDS[h].name).join(', ') || 'ว่าง'}`;
+      if (c.dot) { op.dots.push({ dmg: c.dot.dmg, turns: c.dot.turns }); msg += ` ติดบีตส์`; }
       let dmg = c.dmg || 0;
-      if (c.resBonus && op.field.length) { dmg = c.resBonus; msg += ' (สั่นพ้องกับยูนิต!)'; }
+      if (c.resBonus && op.field.length) { dmg = c.resBonus; msg += ' (สั่นพ้อง!)'; }
       if (dmg > 0) msg += ' → ' + this.damage(pk, ok, dmg, c);
     }
     this.log(msg);
@@ -183,24 +198,24 @@ class Engine {
   damage(ak, dk, dmg, c) {
     const a = this.s.players[ak], d = this.s.players[dk], parts = [];
     if (a.buffs.double) { dmg *= 2; delete a.buffs.double; parts.push('แทรกสอดเสริม ×2'); }
-    if (d.buffs.cancel) { delete d.buffs.cancel; parts.push('ถูกแทรกสอดแบบหักล้าง ดาเมจเป็น 0!'); return parts.join(' | '); }
-    if (d.buffs.refract) { delete d.buffs.refract; dmg = Math.ceil(dmg * 0.4); parts.push(`หักเหออก เหลือ ${dmg}`); }
+    if (d.buffs.cancel) { delete d.buffs.cancel; parts.push('ถูกหักล้าง ดาเมจ 0'); return parts.join(' | '); }
+    if (d.buffs.refract) { delete d.buffs.refract; dmg = Math.ceil(dmg * 0.4); parts.push(`หักเหเหลือ ${dmg}`); }
     if (d.buffs.reflect) {
       delete d.buffs.reflect;
       const back = Math.floor(dmg / 2); dmg -= back; a.hp = Math.max(0, a.hp - back);
-      parts.push(`สะท้อนกลับ ${back} ใส่ ${a.name}`);
+      parts.push(`สะท้อน ${back}`);
     }
     if (!c.bypass) {
       let skip = c.pierce || 0; const keep = [];
       for (const u of d.field) {
         if (dmg <= 0 || skip > 0) { if (dmg > 0) skip--; keep.push(u); continue; }
         const un = CARDS[u.id].name;
-        if (u.block) { parts.push(`${un} กันไว้ทั้งหมดแล้วสลายไป`); dmg = 0; continue; }
-        if (u.def > dmg) { u.def -= dmg; parts.push(`${un} รับไว้ ${dmg}`); dmg = 0; keep.push(u); }
-        else { dmg -= u.def; parts.push(`${un} ถูกทำลาย`); }
+        if (u.block) { parts.push(`${un} บล็อก!`); dmg = 0; continue; }
+        if (u.def > dmg) { u.def -= dmg; parts.push(`${un} รับ ${dmg}`); dmg = 0; keep.push(u); }
+        else { dmg -= u.def; parts.push(`${un} พัง`); }
       }
       d.field = keep;
-    } else if (d.field.length) parts.push('อ้อมผ่านยูนิต');
+    } else if (d.field.length) parts.push('อ้อมยูนิต');
     if (dmg > 0) { d.hp = Math.max(0, d.hp - dmg); parts.push(`${d.name} เสีย HP ${dmg}`); }
     return parts.join(' | ');
   }
@@ -211,9 +226,36 @@ class Engine {
     this.clearTimers();
     s.phase = 'over';
     s.winner = a && b ? 'draw' : a ? 'p2' : 'p1';
-    this.log(s.winner === 'draw' ? '🤝 เสมอกัน!' : `👑 ${s.players[s.winner].name} เป็นผู้ชนะ!`);
+    this.log(s.winner === 'draw' ? '🤝 เสมอ!' : `👑 ${s.players[s.winner].name} ชนะ!`);
+    
+    // คำนวณแจกรางวัล ทอง/เพชร ตามเงื่อนไข
+    this.giveRewards(s.winner);
+
     this.emit();
     return true;
+  }
+
+  giveRewards(winner) {
+    const isWave = this.s.mode === 'wave';
+    const isWin = winner === 'p1'; // ผู้เล่นหลักคือ p1 เสมอ
+    let earned = 0;
+
+    if (this.isBot) {
+      if (isWin) {
+        if (this.botLevel === 'easy') earned = 5;
+        else if (this.botLevel === 'normal') earned = 10;
+        else if (this.botLevel === 'hard') earned = 20;
+      }
+    } else {
+      // ออนไลน์ 2 คน
+      earned = isWin ? 30 : 10;
+    }
+
+    if (earned > 0) {
+      if (isWave) Wallet.gold += earned;
+      else Wallet.diam += earned;
+      this.s.earnedReward = { type: isWave ? 'ทอง' : 'เพชร', amount: earned, icon: isWave ? '🪙' : '💎' };
+    }
   }
 }
 
@@ -249,18 +291,14 @@ class Bot {
       if (c.type === 'skill') {
         let d = (c.resBonus && op.field.length) ? c.resBonus : (c.dmg || 0);
         if (me.buffs.double) d *= 2;
-        sc = d + (c.dot ? c.dot.dmg * c.dot.turns * 0.8 : 0) + (c.wipe ? op.field.length * 12 : 0) + ((c.bypass || c.pierce) && op.field.length ? 6 : 0);
-        if (op.buffs.cancel) sc *= 0.2;
-        else if (op.hp <= d && (c.bypass || !op.field.length)) sc += 100;
+        sc = d + (c.dot ? c.dot.dmg * c.dot.turns * 0.8 : 0) + (c.wipe ? op.field.length * 12 : 0);
+        if (op.hp <= d && (c.bypass || !op.field.length)) sc += 100;
       } else if (c.type === 'unit') {
-        sc = me.field.length >= FIELD_MAX ? -1 : (c.block ? 14 : c.def / 2) + (me.hp < 50 ? 8 : 0);
+        sc = me.field.length >= FIELD_MAX ? -1 : (c.block ? 14 : c.def / 2);
       } else if (c.heal) {
-        sc = me.hp <= MAX_HP - c.heal ? c.heal + (me.hp < 40 ? 10 : 0) : 2;
+        sc = me.hp <= MAX_HP - c.heal ? c.heal + 5 : 2;
       } else if (c.buff) {
-        if (me.buffs[c.buff]) sc = 0;
-        else if (c.buff === 'double') sc = me.hand.some(h => CARDS[h].type === 'skill' && (CARDS[h].dmg || 0) >= 10) ? 13 : 2;
-        else if (c.buff === 'doppler') sc = 8;
-        else sc = me.hp < 60 ? 15 : 9;
+        sc = me.buffs[c.buff] ? 0 : 10;
       }
       if (sc > bestScore) { bestScore = sc; best = i; }
     });
@@ -291,12 +329,12 @@ const Net = {
       const res = await ref.transaction(cur => (cur === null ? { mode, host: me, status: 'waiting', createdAt: Date.now() } : undefined));
       if (res.committed) { this.ref = ref; this.code = code; this.role = 'host'; ref.onDisconnect().remove(); return code; }
     }
-    throw new Error('สร้างห้องไม่สำเร็จ ลองใหม่อีกครั้ง');
+    throw new Error('สร้างห้องไม่สำเร็จ');
   },
   async join(code, me) {
     const ref = this.db.ref('rooms/' + code);
     const room = (await ref.get()).val();
-    if (!room) throw new Error('ไม่พบห้องนี้ ตรวจสอบเลขห้อง');
+    if (!room) throw new Error('ไม่พบห้องนี้');
     if (room.guest || room.status !== 'waiting') throw new Error('ห้องเต็มหรือเริ่มเกมแล้ว');
     const res = await ref.child('guest').transaction(cur => (cur === null ? me : undefined));
     if (!res.committed) throw new Error('ห้องเต็มแล้ว');
@@ -423,6 +461,7 @@ const App = {
     Net.leave();
     this.ctx = null; this.state = null; this.lastQn = -1; this.answeredQ = -1; this.myChoice = null;
     this.lastFx = 0; this.lastPhaseKey = ''; this.prevHp = {}; this.leftShown = false;
+    updateWalletUI();
   },
   home() { this.stop(); closeModal(); show('home'); },
   quit() { if (confirm('ต้องการออกจากเกมนี้ใช่ไหม?')) this.home(); },
@@ -439,7 +478,7 @@ function barHTML(s, k, isMe) {
   const p = s.players[k], ch = charOf(p.char), pct = (Math.max(0, p.hp) / MAX_HP) * 100;
   const buffs = Object.keys(p.buffs || {}).filter(b => BUFFS[b])
     .map(b => `<span class="buff" onclick="toast('${BUFFS[b].label}')">${BUFFS[b].icon}</span>`).join('')
-    + p.dots.map(d => `<span class="buff" onclick="toast('บีตส์: เสีย HP ${d.dmg}')">🥁</span>`).join('');
+    + p.dots.map(d => `<span class="buff" onclick="toast('ติดบีตส์')">🥁</span>`).join('');
   const answered = !isMe && s.phase === 'question' && s.answers[k] ? '<span class="ans-dot">✔ ตอบแล้ว</span>' : '';
   return `<div class="avatar" id="av-${k}">${ch.icon}</div>
     <div class="info">
@@ -447,7 +486,7 @@ function barHTML(s, k, isMe) {
       <div class="hp"><div class="hp-fill ${pct < 30 ? 'low' : ''}" style="width:${pct}%"></div><span>❤️ ${p.hp}/${MAX_HP}</span></div>
       <div class="buffs">${buffs}</div>
     </div>
-    ${isMe ? `<div class="side-info">✅ ถูก ${p.correct}</div>`
+    ${isMe ? `<div class="side-info">✅ ${p.correct} ข้อ</div>`
            : `<div class="side-info">🂠 ×${p.hand.length}</div><button class="quit" onclick="App.quit()">✖</button>`}`;
 }
 
@@ -456,7 +495,7 @@ function fieldHTML(p) {
   for (let i = 0; i < FIELD_MAX; i++) {
     const u = p.field[i];
     h += u ? `<div class="unit" onclick="showCardModal('${u.id}')"><div class="u-icon">${CARDS[u.id].icon}</div>
-              <div>${CARDS[u.id].name}</div><div class="u-def">${u.block ? '🛡️ กัน 1 ครั้ง' : '🛡️ ' + u.def}</div></div>`
+              <div>${CARDS[u.id].name}</div><div class="u-def">${u.block ? '🛡️ บล็อก' : '🛡️ ' + u.def}</div></div>`
            : '<div class="slot">ช่องยูนิต</div>';
   }
   return h;
@@ -477,7 +516,7 @@ function cardHTML(id, cls = '', onclick = '') {
 
 function handHTML(s, me) {
   const p = s.players[me];
-  if (!p.hand.length) return '<div class="hand-empty">ยังไม่มีการ์ด<br>ตอบคำถามให้ถูกและเร็วเพื่อจั่วการ์ด!</div>';
+  if (!p.hand.length) return '<div class="hand-empty">ยังไม่มีการ์ด<br>ตอบคำถามเพื่อจั่วการ์ด!</div>';
   const can = s.phase === 'action' && s.actor === me;
   return p.hand.map((id, i) => cardHTML(id, can ? 'playable' : '', `App.tapHand(${i})`)).join('');
 }
@@ -486,11 +525,16 @@ function centerHTML(s, me) {
   const op = other(me), P = s.players, q = s.q;
   if (s.phase === 'over') {
     const w = s.winner, win = w === me, draw = w === 'draw', isBot = App.ctx.type === 'bot';
+    let rewardHTML = '';
+    if (s.earnedReward) {
+      rewardHTML = `<p style="color:var(--gold);margin-top:8px">ได้รับรางวัล: <b>+${s.earnedReward.amount} ${s.earnedReward.type} ${s.earnedReward.icon}</b></p>`;
+    }
     return `<div class="over"><div class="over-icon">${draw ? '🤝' : win ? '🏆' : '💀'}</div>
       <h2>${draw ? 'เสมอ!' : win ? 'ชัยชนะ!' : 'พ่ายแพ้...'}</h2>
-      <p>เล่นไป ${s.qn} ข้อ</p><p>คุณตอบถูก ${P[me].correct} ข้อ · คู่ต่อสู้ตอบถูก ${P[op].correct} ข้อ</p>
-      <button class="btn gold" onclick="App.again()">${isBot ? '🔁 เล่นอีกครั้ง' : '🏠 กลับหน้าหลัก'}</button>
-      ${isBot ? '<button class="btn ghost" onclick="App.home()">🏠 กลับหน้าหลัก</button>' : ''}</div>`;
+      <p>คุณตอบถูก ${P[me].correct} ข้อ · คู่ต่อสู้ตอบถูก ${P[op].correct} ข้อ</p>
+      ${rewardHTML}
+      <button class="btn gold" onclick="App.again()" style="margin-top:10px">${isBot ? '🔁 เล่นอีกครั้ง' : '🏠 กลับหน้าหลัก'}</button>
+      ${isBot ? '<button class="btn ghost" onclick="App.home()" style="margin-top:6px">🏠 หน้าหลัก</button>' : ''}</div>`;
   }
   if (s.phase === 'fx' && s.fx) {
     return `<div class="fx"><div class="fx-by">${esc(P[s.fx.by].name)} ร่ายการ์ด!</div>${cardHTML(s.fx.card, 'big')}
@@ -500,9 +544,8 @@ function centerHTML(s, me) {
     const mine = s.actor === me;
     return `<div class="q-head"><span>🃏 ช่วงใช้การ์ด</span><span id="timerText"></span></div>
       <div class="timer"><div class="timer-fill" id="timerFill"></div></div>
-      ${mine ? `<div class="act-title">✨ ตาของคุณ!<br>แตะการ์ดในมือเพื่อดูและใช้</div>
-        <p class="hint center-txt">⚔️ สกิล = โจมตี · 🛡️ ยูนิต = วางป้องกัน · ✨ เอฟเฟกต์ = บัฟ/ฟื้นฟู</p>
-        <button class="btn ghost" onclick="App.pass()">✋ ข้าม (เก็บการ์ดไว้)</button>`
+      ${mine ? `<div class="act-title">✨ ตาของคุณ!<br>แตะการ์ดในมือเพื่อใช้</div>
+        <button class="btn ghost" onclick="App.pass()">✋ ข้าม</button>`
       : `<div class="act-title">⏳ ${esc(P[s.actor].name)} กำลังเลือกการ์ด...</div>`}`;
   }
   if (!q) return '<div class="act-title">กำลังเตรียมการต่อสู้...</div>';
@@ -519,23 +562,63 @@ function centerHTML(s, me) {
   let foot;
   if (reveal) {
     const r = s.result || {};
-    const line = k => { const a = s.answers[k]; return `${esc(P[k].name)}: ${a ? (a.correct ? '✅ ' : '❌ ') + (a.elapsed / 1000).toFixed(2) + ' วิ' : '⌛ ไม่ได้ตอบ'}`; };
-    let res = r.winner ? `🏆 <b>${esc(P[r.winner].name)}</b> ตอบถูกเร็วที่สุด!` : '❌ ไม่มีใครตอบถูก';
-    if (r.winner && r.drawn) {
-      res += r.winner === me
-        ? `<br>คุณได้รับการ์ด <b>${CARDS[r.drawn].icon} ${CARDS[r.drawn].name}</b>${q.special ? ' ⭐' : ''}`
-        : `<br>คู่ต่อสู้ได้รับการ์ด${q.special ? 'พิเศษ ⭐' : ' 1 ใบ'}`;
-    }
+    const line = k => { const a = s.answers[k]; return `${esc(P[k].name)}: ${a ? (a.correct ? '✅ ' : '❌ ') + (a.elapsed / 1000).toFixed(1) + 'วิ' : '⌛ ไม่ตอบ'}`; };
+    let res = r.winner ? `🏆 <b>${esc(P[r.winner].name)}</b> ตอบเร็วที่สุด!` : '❌ ไม่มีใครตอบถูก';
     foot = `<div class="result">${res}<div class="times">${line(me)} · ${line(op)}</div></div><div class="explain">💡 ${esc(q.e)}</div>`;
   } else {
-    foot = `<div class="q-status">${answered ? '✅ ส่งคำตอบแล้ว รอผล...' : ''}${s.answers[op] ? '<span class="opp-ans">⚡ คู่ต่อสู้ตอบแล้ว!</span>' : ''}</div>`;
+    foot = `<div class="q-status">${answered ? '✅ ส่งแล้ว รอผล...' : ''}${s.answers[op] ? '<span class="opp-ans">⚡ คู่ต่อสู้ตอบแล้ว!</span>' : ''}</div>`;
   }
-  return `<div class="q-head"><span>ข้อที่ ${s.qn}</span>${q.special ? '<span class="badge-special">⭐ ข้อพิเศษ</span>' : ''}<span id="timerText"></span></div>
+  return `<div class="q-head"><span>ข้อ ${s.qn}</span>${q.special ? '<span class="badge-special">⭐ พิเศษ</span>' : ''}<span id="timerText"></span></div>
     <div class="timer"><div class="timer-fill" id="timerFill"></div></div>
     <div class="q-text">${esc(q.text)}</div><div class="choices">${choices}</div>${foot}`;
 }
 
-/* ---------- ป๊อปอัป / แจ้งเตือน ---------- */
+/* ---------- ร้านค้าและป๊อปอัป ---------- */
+let shopTab = 'wave';
+function openShop() {
+  renderShopModal();
+}
+function renderShopModal() {
+  const items = SHOP_ITEMS.filter(i => i.mode === shopTab);
+  const cur = shopTab === 'wave' ? `🪙 ${Wallet.gold} ทอง` : `💎 ${Wallet.diam} เพชร`;
+  const html = `<h2>🛍️ ร้านค้าสมบัติเวทมนตร์</h2>
+    <div class="wallet-bar" style="margin:6px 0"><span>มีอยู่: <b>${cur}</b></span></div>
+    <div class="shop-tabs">
+      <button class="${shopTab==='wave'?'on':''}" onclick="shopTab='wave';renderShopModal()">🌊 คลังทอง (คลื่น)</button>
+      <button class="${shopTab==='sound'?'on':''}" onclick="shopTab='sound';renderShopModal()">🔊 คลังเพชร (เสียง)</button>
+    </div>
+    <div class="shop-grid">
+      ${items.map(item => {
+        const owned = Wallet.has(item.id);
+        return `<div class="shop-item">
+          <div class="shop-icon">${item.icon}</div>
+          <div class="shop-name">${item.name}</div>
+          <div class="shop-price">${item.price} ${shopTab==='wave'?'🪙':'💎'}</div>
+          <p style="font-size:11px;opacity:.8;margin-bottom:6px">${item.desc}</p>
+          ${owned ? '<button class="btn ghost" disabled style="padding:6px;font-size:12px">✅ ครอบครองแล้ว</button>'
+                  : `<button class="btn gold" style="padding:6px;font-size:12px" onclick="buyItem('${item.id}')">ซื้อไอเทม</button>`}
+        </div>`;
+      }).join('')}
+    </div>
+    <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">ปิด</button>`;
+  openModal(html);
+}
+
+function buyItem(id) {
+  const item = SHOP_ITEMS.find(i => i.id === id);
+  if (!item || Wallet.has(id)) return;
+  const isWave = item.mode === 'wave';
+  const myCur = isWave ? Wallet.gold : Wallet.diam;
+  if (myCur < item.price) return toast(`มี${isWave?'ทอง':'เพชร'}ไม่พอซื้อไอเทมนี้!`);
+
+  if (isWave) Wallet.gold -= item.price;
+  else Wallet.diam -= item.price;
+  Wallet.addInv(id);
+  SFX.play('correct');
+  toast(`🎉 ซื้อ "${item.name}" สำเร็จ!`);
+  renderShopModal();
+}
+
 function openModal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
 function closeModal() { $('#modal').classList.add('hidden'); }
 let toastTimer;
@@ -546,33 +629,30 @@ function toast(msg) {
 function showCardModal(id, playIdx = null) {
   const c = CARDS[id];
   openModal(`${cardHTML(id, 'big')}
-    <div class="type-tag">${TYPE_LABEL[c.type]}${c.special ? ' · ⭐ การ์ดพิเศษ' : ''}</div>
+    <div class="type-tag">${TYPE_LABEL[c.type]}${c.special ? ' · ⭐ พิเศษ' : ''}</div>
     <p class="center-txt">${c.desc}</p>
     <div class="phy">🔬 <b>หลักฟิสิกส์:</b> ${c.phy}</div>
-    ${playIdx !== null ? `<button class="btn gold" onclick="App.play(${playIdx})">✨ ใช้การ์ดนี้</button>` : ''}
+    ${playIdx !== null ? `<button class="btn gold" onclick="App.play(${playIdx})">✨ ใช้การ์ด</button>` : ''}
     <button class="btn ghost" onclick="closeModal()">ปิด</button>`);
 }
 function showHowTo() {
   openModal(`<h2>📜 วิธีเล่น</h2><ul>
-    <li>ทั้งสองฝ่ายเริ่มด้วย ❤️ 100 HP และการ์ด 2 ใบ</li>
-    <li>แต่ละข้อมีเวลาตอบ <b>30 วินาที</b> ใครตอบ <b>ถูกและเร็วที่สุด</b> ได้จั่วการ์ด 1 ใบ และได้สิทธิ์ใช้การ์ด 1 ใบ</li>
-    <li>หลังข้อปกติทุก 7 ข้อ จะมี <b>⭐ ข้อพิเศษ</b> ที่ยากขึ้น ผู้ชนะได้การ์ดพิเศษ</li>
-    <li>⚔️ สกิล = โจมตี · 🛡️ ยูนิต = วางป้องกัน (สูงสุด 3 ตัว) · ✨ เอฟเฟกต์ = บัฟ/ฟื้นฟู</li>
-    <li>ใครทำให้ HP ของอีกฝ่ายเหลือ 0 ได้ก่อนเป็นผู้ชนะ!</li></ul>
+    <li>เล่นโหมดคลื่นสะสม 🪙 ทอง | โหมดคลื่นเสียงสะสม 💎 เพชร</li>
+    <li>ชนะบอท(ง่าย+5, ปานกลาง+10, ยาก+20) | ชนะออนไลน์(+30, แพ้+10)</li>
+    <li>ใช้ทองและเพชรซื้อไอเทมสะสมระดับตำนานในร้านค้า</li>
+    <li>ตอบถูกและเร็วที่สุดจะได้จั่วการ์ดและใช้สกิลโจมตี</li></ul>
     <button class="btn gold" onclick="closeModal()">เข้าใจแล้ว!</button>`);
 }
 function showGallery() {
   const m = Settings.mode, ids = Object.keys(CARDS).filter(id => CARDS[id].mode === m);
-  openModal(`<h2>🃏 คลังการ์ด ${MODE_NAME[m]}</h2><p class="hint center-txt">แตะการ์ดเพื่อดูความสามารถและหลักฟิสิกส์</p>
-    <div class="gallery">${ids.map(id => cardHTML(id, '', `showCardModal('${id}')`)).join('')}</div>
+  openModal(`<h2>🃏 คลังการ์ด ${MODE_NAME[m]}</h2><div class="gallery">${ids.map(id => cardHTML(id, '', `showCardModal('${id}')`)).join('')}</div>
     <button class="btn ghost" onclick="closeModal()">ปิด</button>`);
 }
 function opponentLeft() {
   if (!App.ctx || App.leftShown) return;
   App.leftShown = true;
   if (App.ctx.engine) App.ctx.engine.destroy();
-  openModal(`<h2>😢 คู่ต่อสู้ออกจากเกม</h2><p class="center-txt">คู่ต่อสู้หลุดการเชื่อมต่อหรือออกจากห้องไปแล้ว</p>
-    <button class="btn gold" onclick="App.home()">กลับหน้าหลัก</button>`);
+  openModal(`<h2>😢 คู่สู้ออกจากเกม</h2><button class="btn gold" onclick="App.home()">หลัก</button>`);
 }
 
 /* ================== หน้าหลัก ================== */
@@ -597,7 +677,7 @@ function renderChars() {
 }
 function pickChar(id) { Settings.char = id; save(); renderChars(); }
 
-/* ---------- เริ่มเกมแต่ละแบบ ---------- */
+/* ---------- เริ่มเกม ---------- */
 function startBot() {
   SFX.unlock(); App.stop();
   const me = profile();
@@ -605,6 +685,7 @@ function startBot() {
   const bot = new Bot(Settings.level);
   const engine = new Engine({
     mode: Settings.mode, p1: me, p2: { name: 'บอท ' + ch.name, char: ch.id }, now: () => Date.now(),
+    isBot: true, botLevel: Settings.level,
     onChange: s => { App.render(s); bot.onState(s); },
   });
   bot.engine = engine;
@@ -634,7 +715,7 @@ async function createRoom() {
 function startHostGame(mode, me, g) {
   const guest = { name: String(g.name || 'ผู้ท้าชิง').slice(0, 12), char: g.char };
   const engine = new Engine({
-    mode, p1: me, p2: guest, now: Net.now,
+    mode, p1: me, p2: guest, now: Net.now, isBot: false,
     onChange: s => { App.render(s); if (Net.ref) Net.ref.child('state').set(JSON.parse(JSON.stringify(s))); },
   });
   App.ctx = { type: 'host', me: 'p1', engine, now: Net.now };
@@ -652,7 +733,7 @@ function startHostGame(mode, me, g) {
 async function joinRoom() {
   SFX.unlock();
   const code = $('#codeInput').value.trim();
-  if (!/^\d{4}$/.test(code)) return toast('กรุณากรอกเลขห้อง 4 หลัก');
+  if (!/^\d{4}$/.test(code)) return toast('กรอกเลขห้อง 4 หลัก');
   if (!Net.ready()) return;
   App.stop();
   try {
@@ -675,7 +756,7 @@ async function joinRoom() {
 /* ================== เริ่มทำงาน ================== */
 (function init() {
   try { Object.assign(Settings, JSON.parse(localStorage.getItem('wb_settings') || '{}')); } catch (e) {}
-  $('#nameInput').value = localStorage.getItem('wb_name') || '';
+  $('#nameInput').value = localStorage.getItem('wb_name'] || '';
   $('#nameInput').addEventListener('change', save);
   renderChars();
   setupSeg('#modeSeg', 'mode');
@@ -684,8 +765,10 @@ async function joinRoom() {
   $('#btnCreate').onclick = createRoom;
   $('#btnJoin').onclick = joinRoom;
   $('#btnCancelRoom').onclick = () => App.home();
+  $('#btnShop').onclick = openShop;
   $('#btnHow').onclick = showHowTo;
   $('#btnCards').onclick = showGallery;
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+  updateWalletUI();
   setInterval(() => App.tick(), 100);
 })();
