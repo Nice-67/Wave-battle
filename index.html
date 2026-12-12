@@ -14,6 +14,11 @@
 
   <!-- ===== หน้าหลัก ===== -->
   <section id="home" class="screen active">
+    <div class="wallet-bar" id="walletBar">
+      <span>🪙 <b id="goldVal">0</b> ทอง</span>
+      <span>💎 <b id="diamVal">0</b> เพชร</span>
+    </div>
+
     <div class="logo">
       <div class="logo-icon">🔮</div>
       <h1>Wave Battle</h1>
@@ -50,12 +55,14 @@
         <input id="codeInput" inputmode="numeric" maxlength="4" placeholder="เลขห้อง 4 หลัก">
         <button class="btn" id="btnJoin">เข้าร่วม</button>
       </div>
-      <p class="hint">ผู้เข้าร่วมจะเล่นในโหมดเดียวกับที่เจ้าของห้องเลือก</p>
     </div>
 
     <div class="row">
-      <button class="btn ghost" id="btnHow">📜 วิธีเล่น</button>
+      <button class="btn ghost" id="btnShop">🛍️ ร้านค้าไอเทม</button>
       <button class="btn ghost" id="btnCards">🃏 คลังการ์ด</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn ghost" id="btnHow">📜 วิธีเล่น</button>
     </div>
   </section>
 
