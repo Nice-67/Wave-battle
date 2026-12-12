@@ -31,27 +31,74 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const charOf = id => CHARACTERS.find(c => c.id === id) || CHARACTERS[0];
 const newPlayer = p => ({ name: p.name, char: p.char, hp: MAX_HP, hand: [], field: [], buffs: {}, dots: [], correct: 0 });
 
-/* ================== เสียงประกอบ ================== */
+/* ================== ระบบเสียง RPG ยุคกลาง & เอฟเฟกต์ ================== */
 const SFX = {
-  ctx: null,
-  unlock() { try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) {} },
-  play(name) {
-    const seq = {
-      correct: [[660, .08], [880, .14]], wrong: [[220, .25]], hit: [[160, .12], [90, .2]],
-      card: [[520, .06], [780, .06], [1040, .12]], tick: [[900, .04]], special: [[784, .1], [988, .1], [1319, .2]],
-      win: [[523, .12], [659, .12], [784, .12], [1047, .35]], lose: [[392, .2], [330, .2], [262, .4]],
-    }[name];
-    if (!seq) return;
+  ctx: null, bgmTimer: null, bgmPlaying: false,
+  unlock() {
     try {
-      this.unlock(); let t = this.ctx.currentTime;
-      for (const [f, d] of seq) {
-        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-        o.type = 'triangle'; o.frequency.value = f;
-        g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
-        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + d + 0.02); t += d;
-      }
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
     } catch (e) {}
   },
+  // เล่นโน้ตดนตรี
+  tone(freq, dur, type = 'triangle', vol = 0.1) {
+    try {
+      this.unlock();
+      const t = this.ctx.currentTime;
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(this.ctx.destination);
+      o.start(t); o.stop(t + dur + 0.05);
+    } catch (e) {}
+  },
+  play(name) {
+    switch (name) {
+      case 'correct': // ตอบถูก
+        this.tone(523.25, 0.1); setTimeout(() => this.tone(659.25, 0.1), 80); setTimeout(() => this.tone(783.99, 0.2), 160); break;
+      case 'wrong': // ตอบผิด
+        this.tone(180, 0.2, 'sawtooth', 0.15); setTimeout(() => this.tone(130, 0.3, 'sawtooth', 0.15), 150); break;
+      case 'hit': // โดนโจมตี
+        this.tone(110, 0.15, 'sawtooth', 0.2); break;
+      case 'card': // ร่ายการ์ดทั่วไป
+        this.tone(350, 0.08); setTimeout(() => this.tone(587.33, 0.12), 60); break;
+      case 'skill': // ใช้สกิลโจมตีรุนแรง
+        this.tone(220, 0.1, 'square', 0.15); setTimeout(() => this.tone(440, 0.2, 'square', 0.15), 80); break;
+      case 'unit': // วางยูนิตป้องกัน
+        this.tone(261.63, 0.15, 'sine', 0.15); setTimeout(() => this.tone(392.00, 0.2, 'sine', 0.15), 100); break;
+      case 'heal': // ฟื้นฟู / บัฟ
+        this.tone(440, 0.1); setTimeout(() => this.tone(554.37, 0.1), 80); setTimeout(() => this.tone(659.25, 0.2), 160); break;
+      case 'tick': // เสียงกดปุ่ม / เลือกคำตอบ
+        this.tone(800, 0.04); break;
+      case 'special': // ข้อพิเศษ
+        this.tone(587.33, 0.12); setTimeout(() => this.tone(880, 0.25), 100); break;
+      case 'win': // ชนะเกม
+        [523.25, 659.25, 783.99, 1046.50].forEach((f, i) => setTimeout(() => this.tone(f, 0.2, 'triangle', 0.15), i * 120)); break;
+      case 'lose': // แพ้เกม
+        [392, 349.23, 329.63, 261.63].forEach((f, i) => setTimeout(() => this.tone(f, 0.25, 'sawtooth', 0.15), i * 150)); break;
+      case 'buy': // ซื้อไอเทมปกติ
+        this.tone(659.25, 0.08); setTimeout(() => this.tone(987.77, 0.15), 80); break;
+      case 'legendary': // ซื้อตรีศูลแห่งคลื่น หรือ มงกุฎแห่งเสียง (พิเศษสุดอลังการ)
+        [523.25, 659.25, 783.99, 1046.50, 1318.51, 1567.98].forEach((f, i) => setTimeout(() => this.tone(f, 0.3, 'triangle', 0.2), i * 100)); break;
+    }
+  },
+  // ดนตรีประกอบหน้าหลักแนว RPG ยุคกลาง (Melody Loop)
+  startBGM() {
+    if (this.bgmPlaying) return;
+    this.bgmPlaying = true;
+    const notes = [220, 246.94, 261.63, 293.66, 329.63, 293.66, 261.63, 246.94];
+    let idx = 0;
+    this.bgmTimer = setInterval(() => {
+      if (!this.bgmPlaying) return;
+      this.tone(notes[idx], 0.3, 'sine', 0.05);
+      idx = (idx + 1) % notes.length;
+    }, 400);
+  },
+  stopBGM() {
+    this.bgmPlaying = false;
+    clearInterval(this.bgmTimer);
+  }
 };
 
 /* ================== เอนจินเกม ================== */
@@ -91,6 +138,7 @@ class Engine {
   }
 
   start() {
+    SFX.stopBGM(); // หยุดเพลงหน้าหลักเมื่อเข้าสู่การต่อสู้
     for (const k of ['p1', 'p2']) for (let i = 0; i < START_HAND; i++) this.s.players[k].hand.push(this.randCard(false));
     this.log('⚔️ การต่อสู้เริ่มขึ้นแล้ว!');
     this.nextQuestion();
@@ -177,13 +225,18 @@ class Engine {
   applyCard(pk, id) {
     const c = CARDS[id], s = this.s, me = s.players[pk], ok = other(pk), op = s.players[ok];
     let msg = `${me.name} ใช้ ${c.icon} ${c.name}`;
+    
+    // เล่นเสียงเอฟเฟกต์ตามชนิดของการ์ด
     if (c.type === 'unit') {
+      SFX.play('unit');
       me.field.push({ id, def: c.def || 0, block: !!c.block });
       msg += ' วางยูนิตป้องกัน';
     } else if (c.type === 'effect') {
+      SFX.play('heal');
       if (c.heal) { const h = Math.min(c.heal, MAX_HP - me.hp); me.hp += h; msg += ` ฟื้นฟู ${h} HP`; }
       if (c.buff) { me.buffs[c.buff] = true; msg += ` (${BUFFS[c.buff].label})`; }
     } else {
+      SFX.play(c.special ? 'special' : 'skill');
       if (c.wipe && op.field.length) { msg += ` ทำลายยูนิตศัตรู`; op.field = []; }
       if (c.peek) msg += ` | ดูมือ ${op.name}: ${op.hand.map(h => CARDS[h].name).join(', ') || 'ว่าง'}`;
       if (c.dot) { op.dots.push({ dmg: c.dot.dmg, turns: c.dot.turns }); msg += ` ติดบีตส์`; }
@@ -456,6 +509,7 @@ const App = {
     this.ctx = null; this.state = null; this.lastQn = -1; this.answeredQ = -1; this.myChoice = null;
     this.lastFx = 0; this.lastPhaseKey = ''; this.prevHp = {}; this.leftShown = false;
     updateWalletUI();
+    SFX.startBGM(); // เริ่มเพลง RPG หน้าหลักใหม่
   },
   home() { this.stop(); closeModal(); show('home'); },
   quit() { if (confirm('ต้องการออกจากเกมนี้ใช่ไหม?')) this.home(); },
@@ -550,7 +604,7 @@ function centerHTML(s, me) {
     let cls = '';
     if (reveal) cls = i === q.a ? 'correct' : myAns && myAns.choice === i ? 'wrong' : '';
     else if (answered && (App.myChoice === i || (myAns && myAns.choice === i))) cls = 'picked';
-    return `<button class="choice ${cls}" ${reveal || answered ? 'disabled' : ''} onclick="App.answer(${i})">${'กขคง'[i]}. ${esc(c)}</button>`;
+    return `<button class="choice ${cls}" ${reveal || answered ? 'disabled' : ''} onclick="SFX.play('tick');App.answer(${i})">${'กขคง'[i]}. ${esc(c)}</button>`;
   }).join('');
 
   let foot;
@@ -560,7 +614,7 @@ function centerHTML(s, me) {
     let res = r.winner ? `🏆 <b>${esc(P[r.winner].name)}</b> ตอบเร็วที่สุด!` : '❌ ไม่มีใครตอบถูก';
     foot = `<div class="result">${res}<div class="times">${line(me)} · ${line(op)}</div></div><div class="explain">💡 ${esc(q.e)}</div>`;
   } else {
-    foot = `<div class="q-status">${answered ? '✅ ส่งแล้ว รอผล...' : ''}${s.answers[op] ? '<span class="opp-ans">⚡ คู่ต่อสู้ตอบแล้ว!</span>' : ''}</div>`;
+    foot = `<div class="q-status">${answered ? '✅ ส่งแล้ว รอผลรอ...' : ''}${s.answers[op] ? '<span class="opp-ans">⚡ คู่ต่อสู้ตอบแล้ว!</span>' : ''}</div>`;
   }
   return `<div class="q-head"><span>ข้อ ${s.qn}</span>${q.special ? '<span class="badge-special">⭐ พิเศษ</span>' : ''}<span id="timerText"></span></div>
     <div class="timer"><div class="timer-fill" id="timerFill"></div></div>
@@ -570,6 +624,7 @@ function centerHTML(s, me) {
 /* ---------- ร้านค้าและป๊อปอัป ---------- */
 let shopTab = 'wave';
 function openShop() {
+  SFX.play('tick');
   renderShopModal();
 }
 function renderShopModal() {
@@ -578,8 +633,8 @@ function renderShopModal() {
   const html = `<h2>🛍️ ร้านค้าสมบัติเวทมนตร์</h2>
     <div class="wallet-bar" style="margin:6px 0"><span>มีอยู่: <b>${cur}</b></span></div>
     <div class="shop-tabs">
-      <button class="${shopTab==='wave'?'on':''}" onclick="shopTab='wave';renderShopModal()">🌊 คลังทอง (คลื่น)</button>
-      <button class="${shopTab==='sound'?'on':''}" onclick="shopTab='sound';renderShopModal()">🔊 คลังเพชร (เสียง)</button>
+      <button class="${shopTab==='wave'?'on':''}" onclick="SFX.play('tick');shopTab='wave';renderShopModal()">🌊 คลังทอง (คลื่น)</button>
+      <button class="${shopTab==='sound'?'on':''}" onclick="SFX.play('tick');shopTab='sound';renderShopModal()">🔊 คลังเพชร (เสียง)</button>
     </div>
     <div class="shop-grid">
       ${items.map(item => {
@@ -594,7 +649,7 @@ function renderShopModal() {
         </div>`;
       }).join('')}
     </div>
-    <button class="btn ghost" style="margin-top:10px" onclick="closeModal()">ปิด</button>`;
+    <button class="btn ghost" style="margin-top:10px" onclick="SFX.play('tick');closeModal()">ปิด</button>`;
   openModal(html);
 }
 
@@ -608,8 +663,15 @@ function buyItem(id) {
   if (isWave) Wallet.gold -= item.price;
   else Wallet.diam -= item.price;
   Wallet.addInv(id);
-  SFX.play('correct');
-  toast(`🎉 ซื้อ "${item.name}" สำเร็จ!`);
+
+  // เช็คว่าเป็นไอเทมพิเศษ (ตรีศูลแห่งคลื่น หรือ มงกุฎแห่งเสียง) หรือไม่
+  if (item.type === 'special') {
+    SFX.play('legendary');
+    toast(`🌟 ยินดีด้วย! ครอบครอง "${item.name}" ชิ้นเอกในตำนาน!`);
+  } else {
+    SFX.play('buy');
+    toast(`🎉 ซื้อ "${item.name}" สำเร็จ!`);
+  }
   renderShopModal();
 }
 
@@ -621,6 +683,7 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2500);
 }
 function showCardModal(id, playIdx = null) {
+  SFX.play('tick');
   const c = CARDS[id];
   openModal(`${cardHTML(id, 'big')}
     <div class="type-tag">${TYPE_LABEL[c.type]}${c.special ? ' · ⭐ พิเศษ' : ''}</div>
@@ -630,6 +693,7 @@ function showCardModal(id, playIdx = null) {
     <button class="btn ghost" onclick="closeModal()">ปิด</button>`);
 }
 function showHowTo() {
+  SFX.play('tick');
   openModal(`<h2>📜 วิธีเล่น</h2><ul>
     <li>เล่นโหมดคลื่นสะสม 🪙 ทอง | โหมดคลื่นเสียงสะสม 💎 เพชร</li>
     <li>ชนะบอท(ง่าย+5, ปานกลาง+10, ยาก+20) | ชนะออนไลน์(+30, แพ้+10)</li>
@@ -638,6 +702,7 @@ function showHowTo() {
     <button class="btn gold" onclick="closeModal()">เข้าใจแล้ว!</button>`);
 }
 function showGallery() {
+  SFX.play('tick');
   const m = Settings.mode, ids = Object.keys(CARDS).filter(id => CARDS[id].mode === m);
   openModal(`<h2>🃏 คลังการ์ด ${MODE_NAME[m]}</h2><div class="gallery">${ids.map(id => cardHTML(id, '', `showCardModal('${id}')`)).join('')}</div>
     <button class="btn ghost" onclick="closeModal()">ปิด</button>`);
@@ -656,24 +721,27 @@ function save() {
   localStorage.setItem('wb_name', $('#nameInput').value.trim());
 }
 function profile() { save(); return { name: ($('#nameInput').value.trim() || 'ผู้กล้า').slice(0, 12), char: Settings.char }; }
-function show(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id === 'home') SFX.startBGM();
+}
 function setupSeg(sel, key) {
   const box = $(sel);
   box.querySelectorAll('button').forEach(b => {
     b.classList.toggle('on', b.dataset.v === Settings[key]);
-    b.onclick = () => { Settings[key] = b.dataset.v; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save(); };
+    b.onclick = () => { SFX.play('tick'); Settings[key] = b.dataset.v; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); save(); };
   });
 }
 function renderChars() {
   $('#charList').innerHTML = CHARACTERS.map(c =>
-    `<div class="char ${c.id === Settings.char ? 'on' : ''}" onclick="pickChar('${c.id}')"><div class="ci">${c.icon}</div><div class="cn">${c.name}</div></div>`).join('');
+    `<div class="char ${c.id === Settings.char ? 'on' : ''}" onclick="SFX.play('tick');pickChar('${c.id}')"><div class="ci">${c.icon}</div><div class="cn">${c.name}</div></div>`).join('');
   $('#charTitle').textContent = charOf(Settings.char).title;
 }
 function pickChar(id) { Settings.char = id; save(); renderChars(); }
 
 /* ---------- เริ่มเกม ---------- */
 function startBot() {
-  SFX.unlock(); App.stop();
+  SFX.play('tick'); App.stop();
   const me = profile();
   const ch = pick(CHARACTERS.filter(c => c.id !== me.char));
   const bot = new Bot(Settings.level);
@@ -689,7 +757,7 @@ function startBot() {
 }
 
 async function createRoom() {
-  SFX.unlock();
+  SFX.play('tick');
   if (!Net.ready()) return;
   App.stop();
   const me = profile(), mode = Settings.mode;
@@ -725,7 +793,7 @@ function startHostGame(mode, me, g) {
 }
 
 async function joinRoom() {
-  SFX.unlock();
+  SFX.play('tick');
   const code = $('#codeInput').value.trim();
   if (!/^\d{4}$/.test(code)) return toast('กรอกเลขห้อง 4 หลัก');
   if (!Net.ready()) return;
@@ -758,11 +826,15 @@ async function joinRoom() {
   $('#btnBot').onclick = startBot;
   $('#btnCreate').onclick = createRoom;
   $('#btnJoin').onclick = joinRoom;
-  $('#btnCancelRoom').onclick = () => App.home();
+  $('#btnCancelRoom').onclick = () => { SFX.play('tick'); App.home(); };
   $('#btnShop').onclick = openShop;
   $('#btnHow').onclick = showHowTo;
   $('#btnCards').onclick = showGallery;
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
   updateWalletUI();
+  
+  // เริ่มเล่นเพลง BGM เมื่อผู้เล่นมีการสัมผัสหน้าจอครั้งแรก
+  window.addEventListener('pointerdown', () => { SFX.unlock(); SFX.startBGM(); }, { once: true });
+  
   setInterval(() => App.tick(), 100);
 })();
