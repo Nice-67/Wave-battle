@@ -5,7 +5,7 @@ const Q_TIME = 30000, SQ_TIME = 30000, ACT_TIME = 20000;
 const REVEAL_TIME = 4500, FX_TIME = 1800, GRACE = 700;
 const SPECIAL_EVERY = 8;
 
-/* ================== ระบบกระเป๋าเงินและไอเทม (ไม่รีเซ็ต) ================== */
+/* ================== ระบบกระเป๋าเงินและไอเทม ================== */
 const Wallet = {
   get gold() { return parseInt(localStorage.getItem('wb_gold') || '0', 10); },
   set gold(v) { localStorage.setItem('wb_gold', Math.max(0, v)); updateWalletUI(); },
@@ -227,19 +227,15 @@ class Engine {
     s.phase = 'over';
     s.winner = a && b ? 'draw' : a ? 'p2' : 'p1';
     this.log(s.winner === 'draw' ? '🤝 เสมอ!' : `👑 ${s.players[s.winner].name} ชนะ!`);
-    
-    // คำนวณแจกรางวัล ทอง/เพชร ตามเงื่อนไข
     this.giveRewards(s.winner);
-
     this.emit();
     return true;
   }
 
   giveRewards(winner) {
     const isWave = this.s.mode === 'wave';
-    const isWin = winner === 'p1'; // ผู้เล่นหลักคือ p1 เสมอ
+    const isWin = winner === 'p1';
     let earned = 0;
-
     if (this.isBot) {
       if (isWin) {
         if (this.botLevel === 'easy') earned = 5;
@@ -247,10 +243,8 @@ class Engine {
         else if (this.botLevel === 'hard') earned = 20;
       }
     } else {
-      // ออนไลน์ 2 คน
       earned = isWin ? 30 : 10;
     }
-
     if (earned > 0) {
       if (isWave) Wallet.gold += earned;
       else Wallet.diam += earned;
@@ -756,7 +750,7 @@ async function joinRoom() {
 /* ================== เริ่มทำงาน ================== */
 (function init() {
   try { Object.assign(Settings, JSON.parse(localStorage.getItem('wb_settings') || '{}')); } catch (e) {}
-  $('#nameInput').value = localStorage.getItem('wb_name'] || '';
+  $('#nameInput').value = localStorage.getItem('wb_name') || '';
   $('#nameInput').addEventListener('change', save);
   renderChars();
   setupSeg('#modeSeg', 'mode');
