@@ -1,9 +1,9 @@
 'use strict';
 /* ================== ค่าตั้งเกม ================== */
 const MAX_HP = 100, HAND_MAX = 5, FIELD_MAX = 3, START_HAND = 2;
-const Q_TIME = 15000, SQ_TIME = 20000, ACT_TIME = 20000;   // เวลา (มิลลิวินาที)
+const Q_TIME = 30000, SQ_TIME = 30000, ACT_TIME = 20000;   // เวลาตอบ 30 วินาทีทั้งข้อปกติและข้อพิเศษ
 const REVEAL_TIME = 4500, FX_TIME = 1800, GRACE = 700;
-const SPECIAL_EVERY = 8;   // ข้อที่ 8, 16, 24 ... เป็นข้อพิเศษ (หลังข้อปกติทุก 7 ข้อ)
+const SPECIAL_EVERY = 8;   // ข้อที่ 8, 16, 24 ... เป็นข้อพิเศษ
 
 /* ================== เครื่องมือช่วย ================== */
 const $ = s => document.querySelector(s);
@@ -38,7 +38,7 @@ const SFX = {
   },
 };
 
-/* ================== เอนจินเกม (กติกาทั้งหมด) ================== */
+/* ================== เอนจินเกม ================== */
 class Engine {
   constructor({ mode, p1, p2, now, onChange }) {
     this.now = now; this.onChange = onChange;
@@ -83,7 +83,7 @@ class Engine {
   nextQuestion() {
     this.clearTimers(); this.graceSet = false;
     const s = this.s;
-    for (const k of ['p1', 'p2']) {   // ดาเมจต่อเนื่อง (บีตส์)
+    for (const k of ['p1', 'p2']) {
       const p = s.players[k];
       p.dots = p.dots.filter(d => { p.hp = Math.max(0, p.hp - d.dmg); this.log(`🥁 ${p.name} ถูกบีตส์รบกวน เสีย HP ${d.dmg}`); d.turns--; return d.turns > 0; });
     }
@@ -91,7 +91,7 @@ class Engine {
     s.qn++;
     s.q = this.pickQuestion(s.qn % SPECIAL_EVERY === 0);
     s.answers = {}; s.result = null; s.actor = null; s.phase = 'question';
-    const dur = s.q.special ? SQ_TIME : Q_TIME;
+    const dur = Q_TIME; // ทุกข้อใช้เวลา 30 วินาที
     s.deadline = this.now() + dur;
     this.later(() => this.resolve(), dur + 500);
     this.emit();
@@ -219,9 +219,9 @@ class Engine {
 
 /* ================== บอท ================== */
 const BOT_LEVELS = {
-  easy:   { acc: .55, sacc: .30, min: 6000, max: 11000 },
-  normal: { acc: .70, sacc: .45, min: 4000, max: 9500 },
-  hard:   { acc: .85, sacc: .65, min: 2500, max: 6500 },
+  easy:   { acc: .55, sacc: .30, min: 8000, max: 18000 },
+  normal: { acc: .70, sacc: .45, min: 6000, max: 14000 },
+  hard:   { acc: .85, sacc: .65, min: 4000, max: 10000 },
 };
 class Bot {
   constructor(level) { this.L = BOT_LEVELS[level] || BOT_LEVELS.normal; this.key = 'p2'; this.timers = []; this.lastQ = -1; this.lastAct = -1; this.dead = false; }
@@ -230,8 +230,8 @@ class Bot {
   onState(s) {
     if (s.phase === 'question' && this.lastQ !== s.qn) {
       this.lastQ = s.qn;
-      const sp = s.q.special, t = rand(this.L.min, this.L.max) * (sp ? 1.3 : 1);
-      const ok = Math.random() < (sp ? this.L.sacc : this.L.acc);
+      const t = rand(this.L.min, this.L.max);
+      const ok = Math.random() < this.L.acc;
       const choice = ok ? s.q.a : pick([0, 1, 2, 3].filter(i => i !== s.q.a));
       const qn = s.qn;
       this.wait(() => this.engine.answer(this.key, qn, choice, t), t);
@@ -273,9 +273,9 @@ const Net = {
   db: null, ref: null, code: null, role: null, offset: 0, started: false, subs: [],
   ready() {
     if (this.db) return true;
-    if (typeof firebase === 'undefined') { toast('โหลดระบบออนไลน์ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต'); return false; }
+    if (typeof firebase === 'undefined') { toast('โหลดระบบออนไลน์ไม่สำเร็จ'); return false; }
     const cfg = window.FIREBASE_CONFIG;
-    if (!cfg || !cfg.databaseURL || cfg.databaseURL.includes('YOUR')) { toast('ยังไม่ได้ตั้งค่า Firebase (ไฟล์ firebase-config.js)'); return false; }
+    if (!cfg || !cfg.databaseURL || cfg.databaseURL.includes('YOUR')) { toast('ยังไม่ได้ตั้งค่า Firebase'); return false; }
     firebase.initializeApp(cfg);
     this.db = firebase.database();
     this.db.ref('.info/serverTimeOffset').on('value', s => { Net.offset = s.val() || 0; });
@@ -296,10 +296,10 @@ const Net = {
   async join(code, me) {
     const ref = this.db.ref('rooms/' + code);
     const room = (await ref.get()).val();
-    if (!room) throw new Error('ไม่พบห้องนี้ ตรวจสอบเลขห้องอีกครั้ง');
-    if (room.guest || room.status !== 'waiting') throw new Error('ห้องนี้เต็มหรือเริ่มเกมไปแล้ว');
+    if (!room) throw new Error('ไม่พบห้องนี้ ตรวจสอบเลขห้อง');
+    if (room.guest || room.status !== 'waiting') throw new Error('ห้องเต็มหรือเริ่มเกมแล้ว');
     const res = await ref.child('guest').transaction(cur => (cur === null ? me : undefined));
-    if (!res.committed) throw new Error('ห้องนี้เต็มแล้ว');
+    if (!res.committed) throw new Error('ห้องเต็มแล้ว');
     this.ref = ref; this.code = code; this.role = 'guest';
     ref.child('guest').onDisconnect().remove();
     return room;
@@ -314,7 +314,7 @@ const Net = {
   },
 };
 
-function normalize(s) {   // Firebase ไม่เก็บ array ว่าง จึงต้องเติมกลับ
+function normalize(s) {
   if (!s || !s.players) return null;
   const arr = v => (Array.isArray(v) ? v.filter(x => x != null) : v ? Object.values(v) : []);
   s.log = arr(s.log); s.answers = s.answers || {};
@@ -326,7 +326,7 @@ function normalize(s) {   // Firebase ไม่เก็บ array ว่าง �
   return s;
 }
 
-/* ================== หน้าจอ / การควบคุม ================== */
+/* ================== ควบคุมหน้าจอ ================== */
 const App = {
   ctx: null, state: null, lastQn: -1, qShownAt: 0, answeredQ: -1, myChoice: null,
   lastFx: 0, lastPhaseKey: '', prevHp: {}, leftShown: false,
@@ -376,7 +376,7 @@ const App = {
   tick() {
     const s = this.state, el = document.getElementById('timerFill');
     if (!s || !el || !this.ctx) return;
-    const total = s.phase === 'question' ? (s.q.special ? SQ_TIME : Q_TIME) : s.phase === 'action' ? ACT_TIME : REVEAL_TIME;
+    const total = s.phase === 'question' ? Q_TIME : s.phase === 'action' ? ACT_TIME : REVEAL_TIME;
     const left = Math.max(0, s.deadline - this.ctx.now());
     el.style.width = Math.min(100, (left / total) * 100) + '%';
     const t = document.getElementById('timerText');
@@ -406,7 +406,7 @@ const App = {
     if (!s || s.phase !== 'action' || s.actor !== me) return toast('ยังไม่ถึงตาของคุณ');
     const id = s.players[me].hand[i];
     if (!id) return;
-    if (CARDS[id].type === 'unit' && s.players[me].field.length >= FIELD_MAX) return toast('สนามเต็มแล้ว (สูงสุด 3 ยูนิต)');
+    if (CARDS[id].type === 'unit' && s.players[me].field.length >= FIELD_MAX) return toast('สนามเต็มแล้ว');
     if (this.ctx.type === 'guest') Net.send({ t: 'play', idx: i });
     else { const err = this.ctx.engine.play(me, i); if (err) toast(err); }
   },
@@ -439,7 +439,7 @@ function barHTML(s, k, isMe) {
   const p = s.players[k], ch = charOf(p.char), pct = (Math.max(0, p.hp) / MAX_HP) * 100;
   const buffs = Object.keys(p.buffs || {}).filter(b => BUFFS[b])
     .map(b => `<span class="buff" onclick="toast('${BUFFS[b].label}')">${BUFFS[b].icon}</span>`).join('')
-    + p.dots.map(d => `<span class="buff" onclick="toast('บีตส์: เสีย HP ${d.dmg} อีก ${d.turns} รอบ')">🥁</span>`).join('');
+    + p.dots.map(d => `<span class="buff" onclick="toast('บีตส์: เสีย HP ${d.dmg}')">🥁</span>`).join('');
   const answered = !isMe && s.phase === 'question' && s.answers[k] ? '<span class="ans-dot">✔ ตอบแล้ว</span>' : '';
   return `<div class="avatar" id="av-${k}">${ch.icon}</div>
     <div class="info">
@@ -555,11 +555,9 @@ function showCardModal(id, playIdx = null) {
 function showHowTo() {
   openModal(`<h2>📜 วิธีเล่น</h2><ul>
     <li>ทั้งสองฝ่ายเริ่มด้วย ❤️ 100 HP และการ์ด 2 ใบ</li>
-    <li>แต่ละรอบมีคำถามฟิสิกส์ 1 ข้อ ใครตอบ <b>ถูกและเร็วที่สุด</b> ได้จั่วการ์ด 1 ใบ และได้สิทธิ์ใช้การ์ด 1 ใบ</li>
-    <li>หลังข้อปกติทุก 7 ข้อ จะมี <b>⭐ ข้อพิเศษ</b> ที่ยากขึ้นเล็กน้อย ผู้ชนะได้ <b>การ์ดพิเศษ</b> สุดแกร่ง</li>
-    <li>⚔️ สกิล = โจมตี<br>🛡️ ยูนิต = วางในสนามเพื่อรับดาเมจแทน (สูงสุด 3 ตัว)<br>✨ เอฟเฟกต์ = บัฟพิเศษหรือฟื้นฟู HP</li>
-    <li>การโจมตีจะโดนยูนิตแถวหน้าก่อน ยกเว้นการ์ดที่ทะลุหรืออ้อมยูนิตได้</li>
-    <li>ถือการ์ดได้สูงสุด 5 ใบ ถ้ามือเต็ม การ์ดใบที่เก่าที่สุดจะถูกทิ้ง</li>
+    <li>แต่ละข้อมีเวลาตอบ <b>30 วินาที</b> ใครตอบ <b>ถูกและเร็วที่สุด</b> ได้จั่วการ์ด 1 ใบ และได้สิทธิ์ใช้การ์ด 1 ใบ</li>
+    <li>หลังข้อปกติทุก 7 ข้อ จะมี <b>⭐ ข้อพิเศษ</b> ที่ยากขึ้น ผู้ชนะได้การ์ดพิเศษ</li>
+    <li>⚔️ สกิล = โจมตี · 🛡️ ยูนิต = วางป้องกัน (สูงสุด 3 ตัว) · ✨ เอฟเฟกต์ = บัฟ/ฟื้นฟู</li>
     <li>ใครทำให้ HP ของอีกฝ่ายเหลือ 0 ได้ก่อนเป็นผู้ชนะ!</li></ul>
     <button class="btn gold" onclick="closeModal()">เข้าใจแล้ว!</button>`);
 }
@@ -662,7 +660,7 @@ async function joinRoom() {
     App.ctx = { type: 'guest', me: 'p2', now: Net.now };
     show('battle');
     ['#oppBar', '#myBar', '#oppField', '#myField', '#myHand'].forEach(sel => { $(sel).innerHTML = ''; });
-    $('#center').innerHTML = `<div class="act-title">เข้าห้อง ${code} สำเร็จ!<br>โหมด ${MODE_NAME[room.mode] || ''}<br>กำลังเริ่มเกม...</div>`;
+    $('#center').innerHTML = `<div class="act-title">เข้าห้อง ${code} สำเร็จ!<br>กำลังเริ่มเกม...</div>`;
     Net.on('state', 'value', snap => {
       const s = normalize(snap.val());
       if (s) { Net.started = true; App.render(s); }
