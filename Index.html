@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1a1033">
+<title>Wave Battle: ศึกเวทมนตร์แห่งคลื่น</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== หน้าหลัก ===== -->
+  <section id="home" class="screen active">
+    <div class="logo">
+      <div class="logo-icon">🔮</div>
+      <h1>Wave Battle</h1>
+      <p>ศึกเวทมนตร์แห่งคลื่น</p>
+    </div>
+
+    <div class="panel">
+      <label>ชื่อผู้เล่น</label>
+      <input id="nameInput" maxlength="12" placeholder="ใส่ชื่อของคุณ">
+      <label>เลือกตัวละคร</label>
+      <div id="charList" class="char-list"></div>
+      <div id="charTitle" class="char-title"></div>
+      <label>เลือกโหมด</label>
+      <div class="seg" id="modeSeg">
+        <button data-v="wave">🌊 คลื่น</button>
+        <button data-v="sound">🔊 คลื่นเสียง</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>🤖 เล่นกับบอท</h3>
+      <div class="seg" id="levelSeg">
+        <button data-v="easy">ง่าย</button>
+        <button data-v="normal">ปกติ</button>
+        <button data-v="hard">ยาก</button>
+      </div>
+      <button class="btn gold" id="btnBot">⚔️ เริ่มต่อสู้</button>
+    </div>
+
+    <div class="panel">
+      <h3>🌐 เล่นออนไลน์ 2 คน</h3>
+      <button class="btn" id="btnCreate">🏰 สร้างห้อง</button>
+      <div class="row">
+        <input id="codeInput" inputmode="numeric" maxlength="4" placeholder="เลขห้อง 4 หลัก">
+        <button class="btn" id="btnJoin">เข้าร่วม</button>
+      </div>
+      <p class="hint">ผู้เข้าร่วมจะเล่นในโหมดเดียวกับที่เจ้าของห้องเลือก</p>
+    </div>
+
+    <div class="row">
+      <button class="btn ghost" id="btnHow">📜 วิธีเล่น</button>
+      <button class="btn ghost" id="btnCards">🃏 คลังการ์ด</button>
+    </div>
+  </section>
+
+  <!-- ===== ห้องรอ ===== -->
+  <section id="lobby" class="screen">
+    <div class="panel center-txt">
+      <h2>ห้องของคุณ</h2>
+      <div class="room-code" id="roomCode">----</div>
+      <p>ส่งเลขห้องนี้ให้เพื่อนเพื่อเข้าร่วม</p>
+      <p id="lobbyMode" class="lobby-mode"></p>
+      <div class="spinner"></div>
+      <p class="hint">กำลังรอคู่ต่อสู้...</p>
+      <button class="btn ghost" id="btnCancelRoom">ยกเลิก</button>
+    </div>
+  </section>
+
+  <!-- ===== สนามต่อสู้ ===== -->
+  <section id="battle" class="screen">
+    <div class="bar" id="oppBar"></div>
+    <div class="field" id="oppField"></div>
+    <div class="center" id="center"></div>
+    <div class="field" id="myField"></div>
+    <div class="bar" id="myBar"></div>
+    <div class="hand" id="myHand"></div>
+  </section>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="data.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
