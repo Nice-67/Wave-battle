@@ -2,8 +2,11 @@
 :root{--gold:#f5c96a;--panel:rgba(18,12,38,0.85);--line:rgba(245,201,106,0.35);--txt:#f8f4ff;--skill:#ff4a5a;--unit:#3fa7f5;--effect:#b06cf8;--ok:#3fd38a;--bad:#ff5c6c}
 html,body{height:100%}
 body{font-family:'Mitr',sans-serif;color:var(--txt);touch-action:manipulation;overflow:hidden;
-background:linear-gradient(180deg,#5c1414 0%,#5c3414 15%,#4e4e12 30%,#144e2b 45%,#12435c 60%,#211f63 78%,#45125c 100%) fixed;background-size:100% 100vh}
-body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(circle at 50% 20%,rgba(255,255,255,0.12) 0%,transparent 60%)}
+background:linear-gradient(270deg, #ff3333, #ff9933, #ffff33, #33cc33, #33ccff, #3333ff, #9933ff, #ff3333);
+background-size: 800% 800%;
+animation: spectrumMove 15s linear infinite fixed;
+}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(circle at 50% 20%,rgba(255,255,255,0.15) 0%,transparent 70%)}
 #app{max-width:480px;margin:0 auto;height:100dvh;position:relative;z-index:1}
 .screen{display:none;height:100%;overflow-y:auto;padding:16px}
 .screen.active{display:block}
@@ -150,3 +153,9 @@ input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);ba
 @keyframes glowPulse{from{filter:drop-shadow(0 0 4px rgba(245,201,106,0.5))}to{filter:drop-shadow(0 0 14px rgba(245,201,100,0.9)}}
 @keyframes up{from{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-35px)}}
 @keyframes cast{0%{transform:scale(0.3) rotate(-15deg);opacity:0}70%{transform:scale(1.1) rotate(2deg)}100%{transform:scale(1);opacity:1}}
+
+@keyframes spectrumMove {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
